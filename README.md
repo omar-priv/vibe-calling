@@ -107,13 +107,14 @@ The default edition remains local-first. On Windows, extract the repository and 
 A separate private hosted launcher is provided in hosted_server.py. It is designed for Render Free plus Neon Free Postgres, with project files and imported skills persisted in the database. It does not replace or modify server.py or start.bat. Because free hosts sleep and have quota limits, the service is not always-on. Hosted project execution and preview are disabled until a properly isolated runtime is available. See HOSTING.md for free setup, quotas, limits, and security boundaries.
 
 ### Windows Agent Runtime v2 (local Windows edition)
-The local edition includes a separate Windows worker process and local Browser/Computer adapters. The worker persists queued tasks and executes tool calls already stored in a task checkpoint. **It does not yet own the LLM conversation loop or generate further model turns by itself.** The interactive Agent model loop still runs in the browser tab; closing that tab pauses model-driven reasoning, even though a separately queued worker process can remain alive and finish the tool calls already placed in its queue.
+The local edition includes a separate Windows worker process and local Browser/Computer adapters. The interactive Agent loop still starts in the browser tab. When the model invokes `background_task_create`, the task history, provider/model selection, and tool schema snapshot are handed to the worker. **After handoff, the worker owns the LLM model → tool → model loop and can continue after the browser tab or desktop window closes.** The local API server and worker processes must remain running; the PC must stay powered on and the user must remain signed in.
 
-- **Windows Background Worker** — Python module `worker.worker`, launched in the signed-in user's interactive session. SQLite task queue (WAL), leases, checkpoints, recovery, stop/resume/cancel, event logs, and install/start/stop/uninstall scripts under `install/`. Startup and recovery still require a real Windows 10/11 smoke test.
+- **Windows Background Worker** — Python module `worker.worker`, launched in the signed-in user's interactive session. It performs background model/tool turns using the saved encrypted provider, SQLite task queue (WAL), leases, checkpoints, recovery, stop/resume/cancel, and approval waits. Startup and recovery still require a real Windows 10/11 smoke test.
 - **Local Browser Automation** — Playwright Chromium: tabs, navigation, DOM inspection, click/type/scroll, screenshots, and bounded upload/download. Uses a Vibe Calling profile by default; using a supplied profile is opt-in. Browser actions run on a dedicated adapter thread; file upload/download ask for confirmation.
 - **Local Computer Use** — pywinauto UI Automation: inspect windows/elements, click/type, screenshots, hotkeys, and emergency stop. Runs only in the signed-in interactive desktop session. Desktop click/type/hotkey actions ask for confirmation; secure desktop/UAC and elevated applications are not supported unless separately verified.
 - **Sandboxed terminal** — disabled in this build. The existing code does not yet enforce AppContainer/restricted-token, filesystem, or network isolation. Do not treat workspace path validation or process cleanup as a security boundary. The separate workspace command runner is allowlisted and asks for approval, but executes with the user's normal Windows permissions.
-- **Remote Browser / Computer Use** — still a planned Beta feature; no hosted remote-browser service is connected.
+- **Background worker tool limits** — workspace file/project/memory tools, skills, local browser and computer adapters are currently exposed. Research and remote MCP tools are not yet registered in the background worker. Arbitrary host commands, project process startup, and sandbox tools are deliberately excluded until verified OS isolation is available.
+- **Windows Desktop Shell** — optional `pywebview`/WebView2 wrapper in `desktop/launcher.py`, launched by `start-desktop.bat`. Install `install/requirements-desktop.txt` first. It reuses the same local API and worker; it is not a separately implemented agent.
 
 The API exposes `/api/worker/execute` for local adapter actions and `/api/capabilities` for availability reporting. The Hosted edition remains separate and cannot invoke local worker or desktop/browser APIs.
 
@@ -130,7 +131,9 @@ The API exposes `/api/worker/execute` for local adapter actions and `/api/capabi
 - `user_skills/` — imported personal skills (ignored by Git).
 - `projects/` — agent-created projects and chat uploads.
 - `tests/` — server safety, bundle consistency, worker recovery, sandbox security, and adapter integration tests.
-- `worker/` — background worker (task state machine, SQLite task store, execution loop).
+- `worker/` — background worker (task state machine, SQLite task store, model/tool execution loop).
+- `desktop/` — optional Windows WebView2 shell around the local UI.
+- `start-desktop.bat` — launches the native desktop wrapper and reuses or starts local API/worker processes.
 - `adapters/` — local Browser/Computer adapters and a disabled sandbox placeholder.
 - `api/` — worker/task management API bridging the worker to server.py and the UI.
 - `install/` — Windows installer and control scripts (install.bat, start-worker.bat, stop-worker.bat, uninstall.bat, requirements-windows.txt).
