@@ -148,8 +148,19 @@ def create_task(args: Dict[str, Any]) -> Dict[str, Any]:
 
     # Build the initial checkpoint from the conversation history if provided.
     history = args.get("history") or []
+    if not isinstance(history, list) or len(history) > 1000:
+        return {"ok": False, "error": "Task history is invalid or too large."}
+    tools = args.get("tools") or []
+    if not isinstance(tools, list) or len(tools) > 300:
+        return {"ok": False, "error": "Task tool schema is invalid or too large."}
+    initial_call_id = args.get("initial_tool_call_id")
+    initial_result = args.get("initial_tool_result")
+    if initial_call_id and isinstance(initial_result, str):
+        history = list(history)
+        history.append({"role": "tool", "tool_call_id": str(initial_call_id), "name": "background_task_create", "content": initial_result[:4000]})
     checkpoint = {
         "history": history,
+        "tools": tools,
         "pending_tool_calls": args.get("pending_tool_calls") or [],
         "pending_tool_index": 0,
         "tool_calls": 0,
