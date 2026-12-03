@@ -84,48 +84,50 @@ class WorkerApiIntegrationTests(unittest.TestCase):
         # Keep this API lifecycle test deterministic: the background worker must not
         # race the queued → paused → resumed → cancelled assertions.
         worker_api.stop_worker({})
-        task_id = "integ-task-" + str(int(time.time() * 1000))
-        created = worker_api.create_task({
-            "task_id": task_id,
-            "title": "Integration smoke task",
-            "provider_id": "provider-1",
-            "model": "model-1",
-            "permission_mode": "confirm",
-        })
-        self.assertTrue(created["ok"], created)
-        self.assertEqual(created["task_id"], task_id)
-        self.assertEqual(created["state"], "queued")
+        try:
+            task_id = "integ-task-" + str(int(time.time() * 1000))
+            created = worker_api.create_task({
+                "task_id": task_id,
+                "title": "Integration smoke task",
+                "provider_id": "provider-1",
+                "model": "model-1",
+                "permission_mode": "confirm",
+            })
+            self.assertTrue(created["ok"], created)
+            self.assertEqual(created["task_id"], task_id)
+            self.assertEqual(created["state"], "queued")
 
-        listed = worker_api.list_tasks({})
-        self.assertTrue(listed["ok"])
-        ids = {t["task_id"] for t in listed["tasks"]}
-        self.assertIn(task_id, ids)
+            listed = worker_api.list_tasks({})
+            self.assertTrue(listed["ok"])
+            ids = {t["task_id"] for t in listed["tasks"]}
+            self.assertIn(task_id, ids)
 
-        got = worker_api.get_task({"task_id": task_id})
-        self.assertTrue(got["ok"])
-        self.assertEqual(got["task"]["state"], "queued")
+            got = worker_api.get_task({"task_id": task_id})
+            self.assertTrue(got["ok"])
+            self.assertEqual(got["task"]["state"], "queued")
 
-        # Pause then resume.
-        stopped = worker_api.transition_task({
-            "task_id": task_id, "state": "paused", "reason": "user_stopped"
-        })
-        self.assertTrue(stopped["ok"], stopped)
-        self.assertEqual(stopped["state"], "paused")
+            # Pause then resume.
+            stopped = worker_api.transition_task({
+                "task_id": task_id, "state": "paused", "reason": "user_stopped"
+            })
+            self.assertTrue(stopped["ok"], stopped)
+            self.assertEqual(stopped["state"], "paused")
 
-        resumed = worker_api.transition_task({
-            "task_id": task_id, "state": "queued", "reason": "user_resumed"
-        })
-        self.assertTrue(resumed["ok"], resumed)
-        self.assertEqual(resumed["state"], "queued")
+            resumed = worker_api.transition_task({
+                "task_id": task_id, "state": "queued", "reason": "user_resumed"
+            })
+            self.assertTrue(resumed["ok"], resumed)
+            self.assertEqual(resumed["state"], "queued")
 
-        # Cancel.
-        cancelled = worker_api.transition_task({
-            "task_id": task_id, "state": "cancelled", "reason": "user_cancelled"
-        })
-        self.assertTrue(cancelled["ok"], cancelled)
-        self.assertEqual(cancelled["state"], "cancelled")
-        worker_api.start_worker({"poll_interval": 1.0, "lease_seconds": 30})
+            # Cancel.
+            cancelled = worker_api.transition_task({
+                "task_id": task_id, "state": "cancelled", "reason": "user_cancelled"
+            })
+            self.assertTrue(cancelled["ok"], cancelled)
+            self.assertEqual(cancelled["state"], "cancelled")
 
+        finally:
+            worker_api.start_worker({"poll_interval": 1.0, "lease_seconds": 30})
     def test_worker_execute_route_is_exposed(self):
         # Browser/Computer requests are routed through /api/worker/execute.
         # This route must pass the Handler allowlist even on hosts where the
