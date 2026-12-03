@@ -14,11 +14,11 @@ No Node.js, npm, Docker, frontend build, or database is required to run the appl
 
 ## Features
 
-- Multiple OpenAI-compatible providers; provider keys and settings are saved automatically in this browser.
+- Multiple OpenAI-compatible providers. On Windows, provider API keys are encrypted with the current user’s DPAPI vault; legacy browser-stored keys are migrated when the vault is available. Provider metadata remains in the browser.
 - Free-model-only discovery. NVIDIA NIM has a curated, newest-first catalog of 12 Free Endpoint models with documented Chat Completions examples. Gemini uses a curated Flash allowlist. OpenRouter models must be marked `:free` or provide zero pricing metadata. Other providers require explicit zero pricing metadata.
 - Multi-conversation chat history with individual conversation deletion.
 - Quick Web Research and Deep Research modes in the chat composer. Both use the selected model; search runs through the local DuckDuckGo HTML connector and cite opened HTTPS sources.
-- Agent mode with resumable, long-running tasks, automatic checkpoints every 500 model turns / 2,000 tool calls, configurable run windows (1, 3, 5, 8 hours or no time limit), visible runtime/tool counters, project memory, and stop/resume controls.
+- Browser Agent mode with resumable tasks, plus an explicit background-task handoff: after handoff, the local worker owns the model → tool → model loop and can continue after the UI tab closes. Background tasks use durable SQLite checkpoints, tool-call records, configurable deadlines, and pause/resume/cancel/approval states.
 - Open an existing local project folder through the native Windows folder picker; registered folder paths stay in a private local registry ignored by Git. The Agent can list, search, read, write, create, move, and delete supported project files inside the selected workspace.
 - Twenty-three built-in Agent Skills covering planning, coding mentorship, independent/adversarial review, visual-reference research, UX, frontend/backend development, accessibility, API/MCP integration, browser testing, debugging, performance, security, code review, web research, and release management.
 - Import your own skills as a `.md` file or a `.zip` package containing one `SKILL.md`.
@@ -26,7 +26,7 @@ No Node.js, npm, Docker, frontend build, or database is required to run the appl
 - Agent-generated project files can be returned as direct download links in chat.
 - In-app GitHub MCP plus configurable remote Streamable HTTP MCP connections. Read-only mode is enabled by default; write-capable or unclassified tools require per-call confirmation.
 - The chat transcript scrolls independently while the message composer remains fixed in the application layout.
-- A Remote Browser / Computer Use panel is marked as planned Beta only. No remote browser service is connected in this release.
+- Local background Browser Use is implemented with Playwright, and interactive Windows desktop control is implemented with pywinauto. These capabilities still require real Windows desktop validation on the target machine.
 
 ## NVIDIA free chat catalog
 
@@ -77,7 +77,7 @@ See [docs/agent-tools-and-mcp.md](docs/agent-tools-and-mcp.md) for the setup and
 ## Important security boundaries
 
 - The Python server binds to `127.0.0.1`; do not expose it to the public internet.
-- Provider API keys, the GitHub PAT, and remote MCP bearer tokens are stored in browser local storage. They persist after reloads but are not encrypted by this app. Avoid shared browser profiles.
+- On Windows, saved provider API keys are encrypted with DPAPI in the per-user local vault. GitHub PATs and remote MCP bearer tokens remain in browser local storage and are not encrypted by this app. If DPAPI is unavailable, legacy provider keys remain in browser storage and background handoff is blocked until the provider is saved to the vault.
 - The local proxy never saves or logs provider request bodies or credentials. It restricts outbound requests to HTTPS and pins each validated public IP at connection time to prevent DNS-rebinding SSRF. Outbound HTTPS deliberately bypasses system proxy environment variables; proxy-only networks are not supported in this build.
 - Workspace tools operate only inside an agent-created project or a folder explicitly selected through the native folder picker. They reject path traversal, symbolic links, common secret directories (`secrets`, `.aws`, `.ssh`, `.kube`, and similar), credential files, and private keys. Selected folder paths are stored in `.workspace-roots.json`, which is ignored by Git. Static project previews run on a separate ephemeral localhost port (a separate browser origin), so project JavaScript cannot read Vibe Calling's localStorage. Preview still executes the project's own code; preview only projects you trust.
 - Approved project commands execute on the user's computer. Confirm mode asks before command execution, deletion, file moves, and starting project servers. Trusted mode can skip those repeated prompts only for the workspace that was selected when the task began; it does not sandbox executed code. The allowlist and confirmation dialog are safeguards, not an OS-level sandbox. Static preview isolates the browser origin only; it is not a process/container sandbox and does not make hostile project code safe to run.
@@ -120,7 +120,10 @@ The API exposes `/api/worker/execute` for local adapter actions and `/api/capabi
 - `index.html` — interface and embedded application script.
 - `app.js` — editable source of the embedded application script; keep both copies synchronized.
 - `styles.css` — visual system and layout.
-- `server.py` — local server, provider proxy, skill manager, attachments, downloads, project memory/runtime controls, GitHub MCP, and remote MCP transport.
+- `server.py` — local server, provider proxy, encrypted provider vault API, skill manager, attachments, downloads, project memory/runtime controls, GitHub MCP, and remote MCP transport.
+- `providers/` — DPAPI-backed local provider credential storage and OpenAI-compatible background client.
+- `adapters/workspace.py` — scoped workspace adapter used by the background worker.
+- `worker/` — durable background model/tool execution loop and task state machine.
 - `skills/` — built-in agent skills.
 - `user_skills/` — imported personal skills (ignored by Git).
 - `projects/` — agent-created projects and chat uploads.
