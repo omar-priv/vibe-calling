@@ -78,7 +78,7 @@ Provider Vault             SQLite Task Store
 ## Provider contract
 
 Define a provider-neutral interface with:
-- `provider_id`, display name, HTTPS base URL, model ID, API key, optional custom header.
+- `provider_id`, display name, HTTPS base URL (or loopback-only HTTP for local models), model ID, API key, optional custom header.
 - Chat completions with tool calling; streaming is optional for the first background-worker release.
 - Provider capability metadata: tool calls, vision, streaming, context window when known.
 - Normalized errors, retryability, rate-limit handling, and bounded request timeouts.
