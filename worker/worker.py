@@ -200,6 +200,7 @@ class Worker:
         self.stop_event = stop_event or threading.Event()
         self.adapters: Dict[str, Adapter] = {}
         self.current_task: Optional[TaskRecord] = None
+        self._thread: Optional[threading.Thread] = None
         self._lease_timer: Optional[threading.Timer] = None
         self._running = False
 
@@ -207,17 +208,24 @@ class Worker:
     # Lifecycle
     # ------------------------------------------------------------------ #
     def start(self) -> None:
+        self._thread = threading.current_thread()
         log_info("Worker starting", worker_id=self.worker_id, db=str(self.store.db_path))
-        self.adapters = _load_adapters()
-        for name, adapter in self.adapters.items():
-            try:
-                adapter.initialize()
-            except Exception as exc:  # pragma: no cover - adapter init failure
-                log_error("Adapter initialization failed", adapter=name, reason=str(exc))
-            log_info("Adapter registered", adapter=name, available=adapter.is_available())
-        self._running = True
-        self._recover_interrupted()
-        self._loop()
+        try:
+            self.adapters = _load_adapters()
+            for name, adapter in self.adapters.items():
+                try:
+                    adapter.initialize()
+                except Exception as exc:  # pragma: no cover - adapter init failure
+                    log_error("Adapter initialization failed", adapter=name, reason=str(exc))
+                log_info("Adapter registered", adapter=name, available=adapter.is_available())
+            self._running = True
+            self._recover_interrupted()
+            self._loop()
+        finally:
+            self._running = False
+            self._cancel_lease_timer()
+            self.store.close()
+            log_info("Worker stopped", worker_id=self.worker_id)
 
     def stop(self) -> None:
         log_info("Worker stopping", worker_id=self.worker_id)
@@ -225,16 +233,19 @@ class Worker:
         self._running = False
         self._cancel_lease_timer()
         if self.current_task is not None:
-            # Mark the in-flight task as interrupted so it can be resumed.
+            # Mark the in-flight task as interrupted. The worker thread owns
+            # final checkpointing and closes the DB after its loop exits.
             self.store.update_state(
                 self.current_task.task_id, INTERRUPTED,
                 current_step=self.current_task.current_step,
                 event_type="worker_stopped",
                 event_payload={"worker": self.worker_id},
             )
-            self.current_task = None
-        self.store.close()
-        log_info("Worker stopped", worker_id=self.worker_id)
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=15)
+        elif thread is None:
+            self.store.close()
 
     def _cancel_lease_timer(self) -> None:
         if self._lease_timer is not None:
