@@ -70,8 +70,8 @@ def _validate_provider(data: Dict[str, Any]) -> Dict[str, Any]:
         # Custom API prefixes are supported; reject only malformed URL structure above.
         pass
     api_key = data.get("api_key", data.get("apiKey", ""))
-    if not isinstance(api_key, str) or not api_key.strip():
-        raise ValueError("Provider API key is required.")
+    if not isinstance(api_key, str):
+        raise ValueError("Provider API key is invalid.")
     model = str(data.get("model") or data.get("default_model") or data.get("defaultModel") or "").strip()
     if not model:
         raise ValueError("A default model is required.")
