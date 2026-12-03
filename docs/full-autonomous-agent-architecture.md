@@ -145,7 +145,7 @@ The existing front-end tool schema can be used as an interim compatibility snaps
 
 ## Sandbox decision
 
-The current sandbox adapter is correctly disabled. Do not enable arbitrary command execution merely to satisfy feature parity.
+The current sandbox adapter is correctly disabled. Do not enable arbitrary command execution merely to satisfy feature parity. The worker may use the existing allowlisted workspace command runner or start a registered project only after explicit approval; these actions run with the signed-in user’s normal Windows permissions and are not a sandbox.
 Evaluate Windows AppContainer and/or restricted-token execution with:
 - Explicit workspace ACLs/mounts.
 - Network deny-by-default enforced outside the Python process.
@@ -232,5 +232,5 @@ Not yet complete or release-verified:
 - Real Windows 10 smoke testing is still required for DPAPI, Playwright, pywinauto, worker startup, and closing/reopening the UI during a running task.
 - A thin optional pywebview/WebView2 desktop shell now reuses the same local server and worker; packaging and real Windows UI validation remain.
 - Research and remote MCP tools are not yet registered in the background worker.
-- A real Windows OS-enforced sandbox is still unavailable; arbitrary background command execution and project process startup remain disabled.
+- A real Windows OS-enforced sandbox is still unavailable; arbitrary commands remain disabled. The limited workspace command allowlist and registered project start actions require approval and execute under the normal user account.
 - Background task activity/status UI is still limited; task APIs and model-callable task listing exist, but a complete task dashboard and reconnectable SSE stream remain future work.
