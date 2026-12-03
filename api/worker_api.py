@@ -87,8 +87,13 @@ def start_worker(args: Dict[str, Any]) -> Dict[str, Any]:
     a real Windows service/Task Scheduler entry point launches worker.py
     as a separate process)."""
     with _worker_lock:
-        if _worker is not None and not _worker.stop_event.is_set():
-            return {"ok": True, "status": "already_running", "worker_id": _worker.worker_id}
+        if _worker is not None:
+            if not _worker.stop_event.is_set():
+                return {"ok": True, "status": "already_running", "worker_id": _worker.worker_id}
+            old_thread = getattr(_worker, "_thread", None)
+            if old_thread is not None and old_thread.is_alive():
+                return {"ok": False, "status": "stopping", "error": "The previous worker is still shutting down. Retry shortly."}
+            _set_worker(None)
         store = _get_store()
         worker = Worker(
             db_path=store.db_path,
@@ -110,6 +115,9 @@ def stop_worker(args: Dict[str, Any]) -> Dict[str, Any]:
         if worker is None:
             return {"ok": True, "status": "not_running"}
         worker.stop()
+        thread = getattr(worker, "_thread", None)
+        if thread is not None and thread.is_alive():
+            return {"ok": True, "status": "stopping", "worker_id": worker.worker_id}
         _set_worker(None)
         return {"ok": True, "status": "stopped"}
 
