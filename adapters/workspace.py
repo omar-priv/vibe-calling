@@ -34,6 +34,8 @@ _TOOL_ACTIONS = {
     "workspace_read_memory": "read_memory",
     "workspace_update_memory": "write_memory",
     "workspace_preview": "preview",
+    "workspace_run_command": "run_command",
+    "workspace_start_project": "start_project",
 }
 
 
@@ -61,11 +63,6 @@ class WorkspaceAdapter:
         }
 
     def execute(self, task: TaskRecord, tool_name: str, args: Dict[str, Any]) -> AdapterResult:
-        if tool_name in {"workspace_run_command", "workspace_start_project"}:
-            return AdapterResult(
-                ok=False,
-                error="Local command execution is unavailable until a verified Windows OS sandbox is implemented.",
-            )
         action = _TOOL_ACTIONS.get(tool_name)
         if not action:
             return AdapterResult(ok=False, error=f"Unsupported workspace tool: {tool_name}")
