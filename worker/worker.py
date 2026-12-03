@@ -397,6 +397,7 @@ class Worker:
             "workspace_list_files", "workspace_read_file", "workspace_write_file",
             "workspace_delete_file", "workspace_stop_project", "workspace_project_status",
             "workspace_read_memory", "workspace_update_memory", "workspace_preview",
+            "workspace_run_command", "workspace_start_project",
         }
         allowed_exact = {"skill_list", "skill_read", "get_current_datetime", "background_task_list"}
         tools = []
