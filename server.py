@@ -1945,7 +1945,10 @@ class Handler(SimpleHTTPRequestHandler):
 
         request = urllib.request.Request(target_url, data=body, headers=headers, method=method)
         if method == "POST" and isinstance(payload.get("body"), dict) and payload["body"].get("stream") is True:
-            self.handle_streaming_proxy(request, opener=provider_opener)
+            if provider_opener is OPENER:
+                self.handle_streaming_proxy(request)
+            else:
+                self.handle_streaming_proxy(request, opener=provider_opener)
             return
 
         try:
