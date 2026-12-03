@@ -134,7 +134,11 @@ def main() -> int:
     )
     # The local server and worker intentionally remain running after the
     # desktop window closes so background tasks can continue.
-    webview.start(debug=False)
+    try:
+        webview.start(debug=False)
+    except Exception as exc:
+        print(f"WebView2 could not start ({exc}). Opening the local UI in your default browser.")
+        webbrowser.open(url)
     return 0
 
 
