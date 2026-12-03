@@ -316,19 +316,16 @@ class Worker:
                 event_payload={"provider": task.provider_id, "model": task.model},
             )
 
-            # Delegate to the agent loop. The agent loop is implemented in
-            # app.js (browser) but the *execution* of individual tool calls
-            # happens here through adapters. For now, the worker runs a
-            # lightweight built-in agent loop that reads the task checkpoint
-            # (provider/model/history) and calls tools one at a time.
+            # The worker owns the background model → tool → model loop.
+            # The browser is only responsible for handing off a checkpoint.
             self._run_agent_loop(task)
 
         except Exception as exc:  # pragma: no cover - defensive
             log_error("Task execution failed", task_id=task.task_id, error=str(exc))
+            self.store.update_fields(task.task_id, last_error=str(exc))
             self.store.update_state(
                 task.task_id, FAILED,
-                current_step=task.current_step,
-                last_error=str(exc),
+                current_step=task.current_step or "task failed",
                 event_type="task_failed",
                 event_payload={"error": str(exc)},
             )
@@ -549,10 +546,10 @@ class Worker:
             if message is None:
                 error = str(last_error or "Provider request was interrupted.")
                 save("provider_error")
+                self.store.update_fields(task.task_id, last_error=error)
                 self.store.update_state(
                     task.task_id, FAILED,
                     current_step="provider request failed",
-                    last_error=error,
                     event_type="provider_request_failed",
                     event_payload={"error": error},
                 )
