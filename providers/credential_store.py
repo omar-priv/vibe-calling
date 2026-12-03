@@ -35,8 +35,7 @@ class DPAPIProtector:
         self._win32crypt = win32crypt
 
     def protect(self, value: bytes) -> bytes:
-        result = self._win32crypt.CryptProtectData(value, "Vibe Calling provider secret", None, None, None, 0)
-        return result[1]
+        return self._win32crypt.CryptProtectData(value, "Vibe Calling provider secret", None, None, None, 0)
 
     def unprotect(self, value: bytes) -> bytes:
         result = self._win32crypt.CryptUnprotectData(value, None, None, None, 0)
