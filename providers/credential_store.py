@@ -128,17 +128,26 @@ class ProviderCredentialStore:
 
     def save(self, provider: Dict[str, Any]) -> Dict[str, Any]:
         clean = _validate_provider(provider)
-        secrets = {
-            "api_key": clean.pop("api_key"),
-            "custom_header_value": clean.pop("custom_header_value"),
-        }
-        encrypted = self._protector.protect(json.dumps(secrets, ensure_ascii=False).encode("utf-8"))
-        record = {
-            **clean,
-            "encrypted_secrets": base64.b64encode(encrypted).decode("ascii"),
-        }
+        api_key = clean.pop("api_key")
+        custom_header_value = clean.pop("custom_header_value")
         with self._lock:
             data = self._read()
+            previous = data["providers"].get(clean["id"])
+            previous_secrets = {}
+            if previous and previous.get("encrypted_secrets"):
+                try:
+                    previous_secrets = json.loads(self._protector.unprotect(base64.b64decode(previous["encrypted_secrets"], validate=True)).decode("utf-8"))
+                except Exception:
+                    previous_secrets = {}
+            if not api_key.strip():
+                api_key = str(previous_secrets.get("api_key") or "")
+            if not custom_header_value and clean.get("custom_header") == (previous or {}).get("custom_header"):
+                custom_header_value = str(previous_secrets.get("custom_header_value") or "")
+            if not api_key.strip():
+                raise ValueError("Provider API key is required the first time it is saved.")
+            secrets = {"api_key": api_key.strip(), "custom_header_value": custom_header_value}
+            encrypted = self._protector.protect(json.dumps(secrets, ensure_ascii=False).encode("utf-8"))
+            record = {**clean, "encrypted_secrets": base64.b64encode(encrypted).decode("ascii")}
             data["providers"][record["id"]] = record
             self._write(data)
         return self.public_record(record)
