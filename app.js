@@ -1295,7 +1295,7 @@ async function runAgentLoop(state,spinner){
  spinner?.remove();
  if(pauseReason==="background"){
   clearAgentResume();
-  addMessage("assistant","**Task handed off to the local background worker.**\n\nTask ID: `"+String(state.backgroundTaskId||"unknown")+"`\n\nThe worker owns the task now; it can continue after you close this tab. You can inspect its status from Agent tools → Background tasks.",{model:state.model,toolLog:state.used.length?"Tool execution: "+state.used.join(" · "):""});
+  addMessage("assistant","**Task handed off to the local background worker.**\n\nTask ID: `"+String(state.backgroundTaskId||"unknown")+"`\n\nThe worker owns the task now; it can continue after you close this tab. Ask the agent to list your background tasks to inspect its status.",{model:state.model,toolLog:state.used.length?"Tool execution: "+state.used.join(" · "):""});
  }else if(finished){
   clearAgentResume();
   addMessage("assistant",answer,{model:state.model,toolLog:state.used.length?"Tool execution: "+state.used.join(" · "):""});
