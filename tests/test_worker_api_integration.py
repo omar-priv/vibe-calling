@@ -71,7 +71,7 @@ class WorkerApiIntegrationTests(unittest.TestCase):
     def test_worker_status_and_capabilities(self):
         status = worker_api.worker_status({})
         self.assertTrue(status["running"])
-        self.assertEqual(status["worker_id"], self.worker_id)
+        self.assertEqual(status["worker_id"], worker_api._worker.worker_id)
         self.assertIn("adapters", status)
 
         caps = worker_api.capabilities({})
