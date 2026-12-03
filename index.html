@@ -272,6 +272,14 @@ async function providerVaultRequest(payload){
  if(!response.ok||!data.ok)throw new Error(data.error||("Provider vault request failed (HTTP "+response.status+")."));
  return data;
 }
+async function migrateLegacyProvidersToVault(){
+ let migrated=false;
+ for(const p of providers.filter(item=>typeof item.apiKey==="string"&&item.apiKey.trim())){
+  try{await providerVaultRequest({action:"save",provider:{id:p.id,name:p.name,base_url:p.baseUrl,model:p.defaultModel,api_key:p.apiKey,custom_header:p.customHeader||"",custom_header_value:p.customHeaderValue||""}});p.apiKey="";p.customHeaderValue="";migrated=true}
+  catch(error){console.warn("Legacy provider key migration was not available for one provider.")}
+ }
+ if(migrated)saveProviders(true);
+}
 function newChat(){const c={id:uid(),title:"New conversation",messages:[],createdAt:Date.now()};chats.unshift(c);chatId=c.id;saveChats();renderChat();setView("chat")}
 function renderHistory(){
  const el=$("#historyList");
@@ -1721,7 +1729,7 @@ $("#agentPermissionMode").addEventListener("change",e=>{
 $("#researchMode").addEventListener("change",e=>{researchMode=["off","web","deep"].includes(e.target.value)?e.target.value:"off";write(KEYS.researchMode,researchMode);syncToolState();toast(researchMode==="deep"?"Deep Research selected":researchMode==="web"?"Web Research selected":"Research mode off")});
 $("#projectSelect").addEventListener("change",e=>{setActiveProject(e.target.value);refreshWorkspacePanel()});
 $("#skillFileInput").addEventListener("change",async e=>{for(const file of [...e.target.files])await installSkillFile(file);e.target.value=""});
-function init(){try{filterSavedFreeModels();$("#researchMode").value=researchMode;syncToolState();renderProviders();renderModels();renderNvidiaCatalog();renderHistory();renderChat();renderPendingAttachments();refreshWorkspacePanel();refreshSkills();renderMcpStatus();renderRemoteMcpStatus();console.info("Vibe Calling initialized");if(mcpConfig.connected&&mcpConfig.token)connectGitHubMcp();if(remoteMcpConfig.connected&&remoteMcpConfig.url)connectRemoteMcp()}catch(e){fatal(e.stack||e.message||String(e))}}
+function init(){try{filterSavedFreeModels();$("#researchMode").value=researchMode;syncToolState();renderProviders();renderModels();void migrateLegacyProvidersToVault();renderNvidiaCatalog();renderHistory();renderChat();renderPendingAttachments();refreshWorkspacePanel();refreshSkills();renderMcpStatus();renderRemoteMcpStatus();console.info("Vibe Calling initialized");if(mcpConfig.connected&&mcpConfig.token)connectGitHubMcp();if(remoteMcpConfig.connected&&remoteMcpConfig.url)connectRemoteMcp()}catch(e){fatal(e.stack||e.message||String(e))}}
 init();
 window.__vibeAppReady = true;
 document.documentElement.dataset.vibeApp = 'ready';
