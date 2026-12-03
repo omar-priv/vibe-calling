@@ -81,6 +81,9 @@ class WorkerApiIntegrationTests(unittest.TestCase):
         self.assertIn("sandbox", caps["adapters"])
 
     def test_create_list_get_transition_task(self):
+        # Keep this API lifecycle test deterministic: the background worker must not
+        # race the queued → paused → resumed → cancelled assertions.
+        worker_api.stop_worker({})
         task_id = "integ-task-" + str(int(time.time() * 1000))
         created = worker_api.create_task({
             "task_id": task_id,
@@ -121,6 +124,7 @@ class WorkerApiIntegrationTests(unittest.TestCase):
         })
         self.assertTrue(cancelled["ok"], cancelled)
         self.assertEqual(cancelled["state"], "cancelled")
+        worker_api.start_worker({"poll_interval": 1.0, "lease_seconds": 30})
 
     def test_worker_execute_route_is_exposed(self):
         # Browser/Computer requests are routed through /api/worker/execute.
