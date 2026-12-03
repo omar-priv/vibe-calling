@@ -38,6 +38,12 @@ const byId=id=>providers.find(p=>p.id===id),current=()=>chats.find(c=>c.id===cha
 function setView(name){$$(".view").forEach(x=>x.classList.remove("active"));$("#"+name+"View")?.classList.add("active");$$(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.view===name));$("#crumb").textContent=({chat:"Chat",providers:"Providers",tools:"Agent tools",settings:"Settings"})[name]||name;$("#sidebar").classList.remove("open")}
 function saveChats(){write(KEYS.chats,chats);renderHistory()}
 function saveProviders(){write(KEYS.providers,providers);renderProviders();renderModels()}
+async function providerVaultRequest(payload){
+ const response=await fetch("/api/providers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
+ if(!response.ok||!data.ok)throw new Error(data.error||("Provider vault request failed (HTTP "+response.status+")."));
+ return data;
+}
 function newChat(){const c={id:uid(),title:"New conversation",messages:[],createdAt:Date.now()};chats.unshift(c);chatId=c.id;saveChats();renderChat();setView("chat")}
 function renderHistory(){
  const el=$("#historyList");
@@ -1417,14 +1423,14 @@ if(b.dataset.view){setView(b.dataset.view);return}
 if(b.dataset.close){$("#"+b.dataset.close)?.close();return}
 if(b.dataset.chat){if(busy){toast("Wait for the current response to finish before switching chats.");return}chatId=b.dataset.chat;renderChat();renderHistory();setView("chat");return}
 if(b.dataset.edit){openProvider(b.dataset.edit);return}
-if(b.dataset.delete){if(confirm("Delete this provider and saved key?")){providers=providers.filter(p=>p.id!==b.dataset.delete);saveProviders();toast("Provider deleted")}return}
+if(b.dataset.delete){if(confirm("Delete this provider and saved key?")){(async()=>{try{await providerVaultRequest({action:"delete",provider_id:b.dataset.delete})}catch{}providers=providers.filter(p=>p.id!==b.dataset.delete);saveProviders();toast("Provider deleted")} )()}return}
 if(b.dataset.refresh){refresh(b.dataset.refresh);return}
 if(b.dataset.copy!==undefined){navigator.clipboard?.writeText(b.dataset.copy).then(()=>toast("Copied")).catch(()=>toast("Clipboard unavailable"));return}
 if(b.dataset.retry!==undefined){retry(Number(b.dataset.retry));return}
 if(b.dataset.prompt){$("#messageInput").value=b.dataset.prompt;$("#messageInput").focus();return}
 });
 $("#providerPreset").addEventListener("change",()=>{const p=presets[$("#providerPreset").value];if(p){$("#providerName").value=p.name;$("#providerUrl").value=p.url;$("#providerModel").value=p.model}});
-$("#providerForm").addEventListener("submit",e=>{
+$("#providerForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const p=providerFromForm(),fb=$("#providerFeedback"),save=$("#saveProvider");
   fb.className="feedback";fb.textContent="";
@@ -1435,11 +1441,14 @@ $("#providerForm").addEventListener("submit",e=>{
   const previous=providers.findIndex(x=>x.id===p.id);
   if(previous>=0)providers[previous]=p;else providers.unshift(p);
   save.disabled=true;save.textContent="Saving…";
+  let vaultSaved=false,vaultWarning="";
+  try{await providerVaultRequest({action:"save",provider:{id:p.id,name:p.name,base_url:p.baseUrl,model:p.defaultModel,api_key:p.apiKey,custom_header:p.customHeader||"",custom_header_value:p.customHeaderValue||""}});vaultSaved=true}
+  catch(vaultError){vaultWarning=vaultError.message||"Encrypted local provider storage is unavailable."}
   try{
     saveProviders();
     renderModels(p.defaultModel?p.id+"::"+p.defaultModel:undefined);
     $("#providerDialog").close();
-    toast("Provider saved successfully");
+    toast(vaultSaved?"Provider saved in browser and encrypted Windows vault":"Provider saved in browser only; background execution needs the encrypted Windows vault");
   }catch(error){
     providers=previousProviders;
     try{renderProviders();renderModels();}catch{}
