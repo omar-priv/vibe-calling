@@ -131,11 +131,10 @@ The API exposes `/api/worker/execute` for local adapter actions and `/api/capabi
 - `user_skills/` — imported personal skills (ignored by Git).
 - `projects/` — agent-created projects and chat uploads.
 - `tests/` — server safety, bundle consistency, worker recovery, sandbox security, and adapter integration tests.
-- `worker/` — background worker (task state machine, SQLite task store, model/tool execution loop).
 - `desktop/` — optional Windows WebView2 shell around the local UI.
 - `start-desktop.bat` — launches the native desktop wrapper and reuses or starts local API/worker processes.
 - `adapters/` — local Browser/Computer adapters and a disabled sandbox placeholder.
 - `api/` — worker/task management API bridging the worker to server.py and the UI.
-- `install/` — Windows installer and control scripts (install.bat, start-worker.bat, stop-worker.bat, uninstall.bat, requirements-windows.txt).
+- `install/` — Windows installer and control scripts (install.bat, start-worker.bat, stop-worker.bat, uninstall.bat, requirements-windows.txt, requirements-desktop.txt).
 
 License: MIT
