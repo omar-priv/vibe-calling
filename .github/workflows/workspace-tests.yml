@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feat/full-autonomous-local-agent
       - feature/agent-workspace-github-mcp
       - feature/skills-files-mcp-free-models-ui
   pull_request:
