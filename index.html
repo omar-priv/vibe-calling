@@ -982,6 +982,7 @@ async function runTool(name,a){
     const taskResult="Background task accepted. The local Windows worker now owns this task and will continue model/tool turns independently of the browser UI.";
     const data=await workerRequest({
       action:"create_task",...a,
+      require_provider_vault:true,
       conversation_id:state.chatId||chatId,
       provider_id:state.providerId,
       model:state.model,
