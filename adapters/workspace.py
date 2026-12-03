@@ -45,6 +45,13 @@ class WorkspaceAdapter:
         parsed = urlsplit(base)
         return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
 
+    def initialize(self, **kwargs: Any) -> None:
+        """No-op lifecycle hook; the local API owns workspace initialization."""
+        return None
+
+    def shutdown(self) -> None:
+        return None
+
     def status(self) -> Dict[str, Any]:
         return {
             "adapter": self.name,
