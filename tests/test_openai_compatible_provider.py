@@ -38,7 +38,7 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
             "base_url": "https://api.example.test/v1",
             "api_key": "secret-test-key",
         }
-        with patch("server.validate_target", return_value=(None, "203.0.113.10", 443, "/v1")), patch(
+        with patch("server.validate_target", return_value=(None, "api.example.test", 443, "/v1")), patch(
             "server.OPENER", opener
         ):
             result = OpenAICompatibleProvider(config).chat(
@@ -46,7 +46,7 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
                 messages=[{"role": "user", "content": "hello"}],
             )
         self.assertEqual(result["content"], "ok")
-        self.assertEqual(opener.request.full_url, "https://203.0.113.10/v1/chat/completions")
+        self.assertEqual(opener.request.full_url, "https://api.example.test/v1/chat/completions")
         self.assertEqual(opener.request.get_header("Authorization"), "Bearer secret-test-key")
         self.assertGreaterEqual(opener.timeout, 5)
 
