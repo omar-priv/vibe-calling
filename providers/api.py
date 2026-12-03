@@ -18,6 +18,10 @@ def get_store() -> ProviderCredentialStore:
         return _store
 
 
+def get_provider(provider_id: str) -> Dict[str, Any]:
+    return get_store().get(provider_id)
+
+
 def handle(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Invalid provider request.")
