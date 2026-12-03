@@ -1893,6 +1893,22 @@ class Handler(SimpleHTTPRequestHandler):
         path = payload.get("path", "")
         method = payload.get("method", "GET")
         api_key = payload.get("apiKey", "")
+        custom_name = payload.get("customHeader", "")
+        custom_value = payload.get("customHeaderValue", "")
+        provider_id = payload.get("providerId")
+        if provider_id:
+            try:
+                saved_provider = providers_api.get_provider(str(provider_id))
+                # A saved vault entry is authoritative; never trust client-supplied
+                # credentials or endpoint overrides for that provider ID.
+                base_url = saved_provider["base_url"]
+                api_key = saved_provider["api_key"]
+                custom_name = saved_provider.get("custom_header", "")
+                custom_value = saved_provider.get("custom_header_value", "")
+            except Exception:
+                # Compatibility path for testing a not-yet-saved provider.
+                if not isinstance(api_key, str) or not api_key.strip():
+                    raise ValueError("Provider is not saved in the encrypted local vault.")
         if path not in ALLOWED_PATHS or method not in {"GET", "POST"}:
             raise ValueError("Unsupported provider endpoint.")
         if (path == "/models" and method != "GET") or (path == "/chat/completions" and method != "POST"):
@@ -1911,8 +1927,6 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("Chat request body is missing.")
             body = json_bytes(data)
             headers["Content-Type"] = "application/json"
-        custom_name = payload.get("customHeader", "")
-        custom_value = payload.get("customHeaderValue", "")
         if custom_name:
             if not isinstance(custom_name, str) or not HEADER_NAME_RE.fullmatch(custom_name):
                 raise ValueError("Custom header name is invalid.")
