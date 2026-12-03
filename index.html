@@ -969,9 +969,28 @@ async function runTool(name,a){
  }
   /* ---------------- Windows Agent Runtime v2 tool handlers ---------------- */
   if(name==="background_task_create"){
-    const data=await workerRequest({action:"create_task",...a});
+    const state=pendingAgentRun||{};
+    const currentCall=state.pendingToolCalls?.[state.pendingToolIndex]||{};
+    const taskResult="Background task accepted. The local Windows worker now owns this task and will continue model/tool turns independently of the browser UI.";
+    const data=await workerRequest({
+      action:"create_task",...a,
+      conversation_id:state.chatId||chatId,
+      provider_id:state.providerId,
+      model:state.model,
+      history:Array.isArray(state.history)?state.history:[],
+      tools:buildAgentTools(),
+      workspace_id:activeProject||undefined,
+      deadline:Number(state.deadlineAt)>0?Math.floor(Number(state.deadlineAt)/1000):undefined,
+      max_runtime_ms:Number(state.maxRuntimeMs)||undefined,
+      permission_mode:state.permissionMode||"confirm",
+      permission_workspace_id:state.permissionWorkspaceId||undefined,
+      initial_tool_call_id:currentCall.id||undefined,
+      initial_tool_result:taskResult
+    });
     if(!data.ok)throw Error(data.error||"Failed to create background task.");
-    return `Background task created: ${data.task_id} (state: ${data.state}).`;
+    state.backgroundTaskId=data.task_id;
+    saveAgentResume(state);
+    return `Background task created: ${data.task_id} (state: ${data.state}). The Windows worker will continue independently.`;
   }
   if(name==="background_task_list"){
     const data=await workerRequest({action:"list_tasks",...a});
@@ -1391,6 +1410,7 @@ async function executePendingAgentTools(state){
   updateAgentLive("tool_result",{name,failed,detail:fullOutput.slice(0,180)});
   saveAgentResume(state);
   setAgentProgress((failed?"Tool failed · ":"Completed tool · ")+name);
+  if(name==="background_task_create"&&!failed&&state.backgroundTaskId){state.pauseReason="background";saveAgentResume(state);return true;}
  }
  state.pendingToolCalls=[];state.pendingToolIndex=0;state.pendingToolStatus="";state.pendingCurrentTool=null;
  saveAgentResume(state);
@@ -1443,7 +1463,7 @@ async function runAgentLoop(state,spinner){
   if(state.pendingToolCalls?.length){
    const repeated=await executePendingAgentTools(state);
    if(agentDeadlineReached(state)){pauseReason="time";break}
-   if(repeated){pauseReason="repeat";break}
+   if(repeated){pauseReason=state.pauseReason==="background"?"background":"repeat";break}
   }
   let historySize=0;try{historySize=JSON.stringify(state.history).length}catch{}
   if(state.history.length>70||historySize>420000)compactAgentHistory(state,true);
@@ -1477,7 +1497,7 @@ async function runAgentLoop(state,spinner){
    saveAgentResume(state);
    const repeated=await executePendingAgentTools(state);
    if(agentDeadlineReached(state)){pauseReason="time";break}
-   if(repeated){pauseReason="repeat";break}
+   if(repeated){pauseReason=state.pauseReason==="background"?"background":"repeat";break}
    continue;
   }
   saveAgentResume(state);
@@ -1492,7 +1512,10 @@ async function runAgentLoop(state,spinner){
  if(agentClockTimer){clearInterval(agentClockTimer);agentClockTimer=null;}
  updateAgentRunStats(state);
  spinner?.remove();
- if(finished){
+ if(pauseReason==="background"){
+  clearAgentResume();
+  addMessage("assistant","**Task handed off to the local background worker.**\n\nTask ID: `"+String(state.backgroundTaskId||"unknown")+"`\n\nThe worker owns the task now; it can continue after you close this tab. You can inspect its status from Agent tools → Background tasks.",{model:state.model,toolLog:state.used.length?"Tool execution: "+state.used.join(" · "):""});
+ }else if(finished){
   clearAgentResume();
   addMessage("assistant",answer,{model:state.model,toolLog:state.used.length?"Tool execution: "+state.used.join(" · "):""});
  }else{
