@@ -211,3 +211,26 @@ Acceptance: Web and Desktop clients control the same tasks and provider configur
 - Guaranteeing zero-cost provider inference; the user supplies provider credentials and pays/uses provider quotas.
 - Running while Windows is powered off or the user is logged out. Tasks persist and resume after the next user logon.
 - Claiming that browser automation or a command allowlist is an OS sandbox.
+
+
+## Implementation snapshot — 2026-12-03
+
+This snapshot describes code currently present on `feat/full-autonomous-local-agent`; it is not a release certification.
+
+Implemented in this branch:
+- Isolated feature branch based on the Windows runtime safety fix; `main` is unchanged.
+- Per-user Windows DPAPI provider vault, provider save/list/delete API, legacy browser-key migration attempt, and provider-ID proxy lookup.
+- OpenAI-compatible non-streaming chat-completions client for the background worker.
+- Background worker model → tool → model loop, tool schema snapshot in task checkpoints, provider/model resolution, retries for retryable provider errors, task completion response checkpoint, and turn/tool budgets.
+- Background handoff from the existing Agent UI through `background_task_create`.
+- Scoped workspace adapter for file/project/memory tools. Browser and computer adapters are reused by the worker.
+- Worker-side tool filtering: unsupported tools, arbitrary host commands, and disabled sandbox tools are not offered to the background model.
+- Tests added for encrypted provider storage and a multi-turn fake-provider worker loop.
+
+Not yet complete or release-verified:
+- CI on the latest branch head must pass; earlier runs exposed and led to fixes for adapter lifecycle and legacy task API test compatibility.
+- Real Windows 10 smoke testing is still required for DPAPI, Playwright, pywinauto, worker startup, and closing/reopening the UI during a running task.
+- The desktop WebView2 shell is not implemented.
+- Research and remote MCP tools are not yet registered in the background worker.
+- A real Windows OS-enforced sandbox is still unavailable; arbitrary background command execution and project process startup remain disabled.
+- Background task activity/status UI is still limited; task APIs and model-callable task listing exist, but a complete task dashboard and reconnectable SSE stream remain future work.
