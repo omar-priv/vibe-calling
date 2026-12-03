@@ -160,6 +160,14 @@ def _load_adapters() -> Dict[str, Adapter]:
     except Exception as exc:  # pragma: no cover - optional dependency
         log_info("Computer adapter unavailable", adapter="computer", reason=str(exc))
 
+    # Scoped workspace API adapter
+    try:
+        from adapters.workspace import WorkspaceAdapter  # type: ignore
+        adapters["workspace"] = WorkspaceAdapter()
+        log_info("Workspace adapter loaded", adapter="workspace")
+    except Exception as exc:  # pragma: no cover - optional dependency
+        log_info("Workspace adapter unavailable", adapter="workspace", reason=str(exc))
+
     # Terminal / sandbox
     try:
         from adapters.sandbox import SandboxAdapter  # type: ignore
@@ -356,183 +364,233 @@ class Worker:
         self._lease_timer.start()
 
     def _run_agent_loop(self, task: TaskRecord) -> None:
-        """Execute the task's saved agent loop.
+        """Run a durable model → tool → model loop owned by the worker process."""
+        from providers.credential_store import ProviderCredentialStore
+        from providers.openai_compatible import OpenAICompatibleProvider, ProviderRequestError
 
-        The task checkpoint holds the conversation history and pending tool
-        calls. The worker iterates: pop a pending tool call, execute it via
-        the matching adapter, record the result, persist a checkpoint, repeat.
-        """
-        checkpoint = task.checkpoint or {}
-        history = checkpoint.get("history", [])
-        pending_calls = checkpoint.get("pending_tool_calls", [])
-        call_index = checkpoint.get("pending_tool_index", 0)
-        tool_calls = checkpoint.get("tool_calls", 0)
-        turn_budget = checkpoint.get("turn_budget", 500)
-        tool_budget = checkpoint.get("tool_budget", 2000)
-        turns = checkpoint.get("turns", 0)
+        checkpoint = dict(task.checkpoint or {})
+        history = list(checkpoint.get("history") or [])
+        pending_calls = list(checkpoint.get("pending_tool_calls") or [])
+        call_index = int(checkpoint.get("pending_tool_index") or 0)
+        tool_calls = int(checkpoint.get("tool_calls") or 0)
+        turns = int(checkpoint.get("turns") or 0)
+        turn_budget = max(1, int(checkpoint.get("turn_budget") or 500))
+        tool_budget = max(1, int(checkpoint.get("tool_budget") or 2000))
         permission_mode = task.permission_mode or "confirm"
         permission_workspace_id = task.permission_workspace_id
+        raw_tools = checkpoint.get("tools") or []
 
-        while call_index < len(pending_calls):
+        # The worker only advertises tools it can actually execute. In
+        # particular, host command execution and the disabled sandbox are
+        # never offered to the model.
+        allowed_workspace = {
+            "workspace_list_projects", "workspace_find_files", "workspace_search_text",
+            "workspace_create_directory", "workspace_move_file", "workspace_create_project",
+            "workspace_list_files", "workspace_read_file", "workspace_write_file",
+            "workspace_delete_file", "workspace_stop_project", "workspace_project_status",
+            "workspace_read_memory", "workspace_update_memory", "workspace_preview",
+        }
+        allowed_exact = {"skill_list", "skill_read", "get_current_datetime", "background_task_list"}
+        tools = []
+        for item in raw_tools:
+            function = item.get("function", {}) if isinstance(item, dict) else {}
+            name = function.get("name") if isinstance(function, dict) else None
+            if name in allowed_exact or name in allowed_workspace or (isinstance(name, str) and (name.startswith("browser_") or name.startswith("computer_"))):
+                tools.append(item)
+
+        if not task.provider_id or not task.model:
+            raise RuntimeError("This background task has no saved provider/model. Save a provider in the encrypted Windows vault and start the task again.")
+
+        provider_config = ProviderCredentialStore().get(task.provider_id)
+        provider = OpenAICompatibleProvider(provider_config)
+
+        def save(reason: str) -> None:
+            nonlocal checkpoint
+            checkpoint = {
+                **checkpoint,
+                "history": history,
+                "pending_tool_calls": pending_calls,
+                "pending_tool_index": call_index,
+                "tool_calls": tool_calls,
+                "turns": turns,
+                "turn_budget": turn_budget,
+                "tool_budget": tool_budget,
+                "tools": raw_tools,
+                "last_checkpoint_reason": reason,
+                "last_checkpoint_at": time.time(),
+            }
+            self.store.update_fields(
+                task.task_id,
+                checkpoint=checkpoint,
+                event_type="checkpoint_saved",
+                event_payload={"reason": reason, "call_index": call_index, "tool_calls": tool_calls, "turns": turns},
+            )
+
+        empty_responses = int(checkpoint.get("empty_responses") or 0)
+        while True:
             if self.stop_event.is_set():
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index, tool_calls,
-                    turns, "stopped"
-                )
-                self.store.update_state(
-                    task.task_id, INTERRUPTED,
-                    current_step=task.current_step,
-                    event_type="worker_stopped_during_task",
-                    event_payload={"worker": self.worker_id},
-                )
+                save("worker_stopped")
+                self.store.update_state(task.task_id, INTERRUPTED, current_step="worker stopped", event_type="worker_stopped_during_task")
                 return
 
-            # Check run-window deadline.
-            if task.deadline and time.time() > task.deadline:
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index, tool_calls,
-                    turns, "time_limit"
-                )
-                self.store.update_state(
-                    task.task_id, PAUSED,
-                    current_step=task.current_step,
-                    event_type="deadline_reached",
-                    event_payload={"deadline": task.deadline},
-                )
+            refreshed = self.store.get_task(task.task_id)
+            if refreshed is None:
+                return
+            if refreshed.state in (CANCELLED, PAUSED, INTERRUPTED, FAILED, COMPLETED):
+                save("task_state_changed")
+                return
+            task = refreshed
+
+            if task.deadline and time.time() >= task.deadline:
+                save("deadline_reached")
+                self.store.update_state(task.task_id, PAUSED, current_step="run window expired", event_type="deadline_reached")
                 return
 
-            call = pending_calls[call_index]
-            name = call.get("function", {}).get("name", "unknown_tool")
-            args_raw = call.get("function", {}).get("arguments", "{}")
-            try:
-                args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
-            except json.JSONDecodeError:
-                args = {}
+            if turns >= turn_budget:
+                save("turn_budget_reached")
+                self.store.update_state(task.task_id, PAUSED, current_step="model turn budget reached", event_type="budget_reached", event_payload={"turns": turns})
+                return
+            if tool_calls >= tool_budget:
+                save("tool_budget_reached")
+                self.store.update_state(task.task_id, PAUSED, current_step="tool-call budget reached", event_type="budget_reached", event_payload={"tool_calls": tool_calls})
+                return
 
-            call_id = call.get("id") or f"vc-tool-{turns}-{call_index}"
-
-            # Idempotency: if this exact tool+args was already completed with
-            # a recorded result, skip re-execution.
-            idem_key = f"{task.task_id}|{call_id}|{name}|{args_raw}"
-            existing = self.store.get_tool_call(call_id)
-            if existing is not None and existing.get("status") == "completed":
-                log_info("Skipping already-completed tool call",
-                         task_id=task.task_id, call_id=call_id, name=name)
-                # Replay the recorded result into history.
-                history.append({
-                    "role": "tool",
-                    "tool_call_id": call_id,
-                    "name": name,
-                    "content": existing.get("result", ""),
-                })
-                call_index += 1
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index, tool_calls,
-                    turns, "replayed"
-                )
-                continue
-
-            # Record the tool call intent before executing (pre-side-effect).
-            self.store.record_tool_call(
-                task.task_id, call_id, name,
-                intent=json.dumps(args, ensure_ascii=False),
-                idempotency_key=idem_key,
-            )
-
-            # Check if the tool needs user approval (destructive/side-effecting).
-            needs_approval = self._tool_needs_approval(name, args, permission_mode, permission_workspace_id)
-            if needs_approval:
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index, tool_calls,
-                    turns, "waiting_for_approval"
-                )
-                self.store.update_state(
-                    task.task_id, WAITING_FOR_APPROVAL,
-                    current_step=f"awaiting approval: {name}",
-                    event_type="waiting_for_approval",
-                    event_payload={"tool": name, "call_id": call_id, "args": args},
-                )
-                # Wait for approval (external API will set state back to QUEUED/RUNNING).
-                self._wait_for_approval(task, call_id, call_index)
-                # After waiting, re-fetch the task (state may have changed).
-                refreshed = self.store.get_task(task.task_id)
-                if refreshed is None or refreshed.state != RUNNING:
-                    # Task was cancelled or paused while waiting.
+            # Execute the model's pending tool calls in order.
+            while call_index < len(pending_calls):
+                if self.stop_event.is_set():
+                    save("worker_stopped")
+                    self.store.update_state(task.task_id, INTERRUPTED, current_step="worker stopped", event_type="worker_stopped_during_task")
                     return
-                task = refreshed
-                continue
+                call = pending_calls[call_index]
+                function = call.get("function", {}) if isinstance(call, dict) else {}
+                name = function.get("name", "unknown_tool")
+                args_raw = function.get("arguments", "{}")
+                try:
+                    args = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
+                    if not isinstance(args, dict):
+                        raise ValueError("Tool arguments must be a JSON object.")
+                except (json.JSONDecodeError, ValueError):
+                    call_id = call.get("id") or f"worker-tool-{turns}-{call_index}"
+                    history.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": "Tool error: arguments must be a valid JSON object."})
+                    call_index += 1
+                    save("invalid_tool_arguments")
+                    continue
 
-            # Execute the tool.
-            log_info("Executing tool call",
-                     task_id=task.task_id, call_id=call_id, name=name, args=args)
-            result = self._execute_tool(task, name, args)
-            tool_calls += 1
+                call_id = call.get("id") or f"worker-tool-{turns}-{call_index}"
+                available_names = {
+                    (entry.get("function") or {}).get("name")
+                    for entry in tools if isinstance(entry, dict)
+                }
+                if name not in available_names:
+                    history.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": "Tool unavailable in the local background runtime: " + str(name)})
+                    call_index += 1
+                    save("unsupported_tool")
+                    continue
 
-            # Persist result immediately (post-side-effect checkpoint).
-            output_str = result.output
-            self.store.complete_tool_call(
-                call_id, status="completed" if result.ok else "failed", result=output_str
-            )
-            history.append({
-                "role": "tool",
-                "tool_call_id": call_id,
-                "name": name,
-                "content": output_str[:12000],
-            })
+                existing = self.store.get_tool_call(call_id)
+                if existing is not None and existing.get("status") == "completed":
+                    history.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": existing.get("result", "")})
+                    call_index += 1
+                    save("replayed_completed_tool")
+                    continue
 
-            if result.should_stop:
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index + 1, tool_calls,
-                    turns, "stopped_by_tool"
+                self.store.record_tool_call(
+                    task.task_id, call_id, name,
+                    intent=json.dumps(args, ensure_ascii=False),
+                    idempotency_key=f"{task.task_id}|{call_id}|{name}|{args_raw}",
                 )
+
+                if self._tool_needs_approval(name, args, permission_mode, permission_workspace_id):
+                    save("waiting_for_approval")
+                    self.store.update_state(
+                        task.task_id, WAITING_FOR_APPROVAL,
+                        current_step=f"awaiting approval: {name}",
+                        event_type="waiting_for_approval",
+                        event_payload={"tool": name, "call_id": call_id, "args": args},
+                    )
+                    self._wait_for_approval(task, call_id, call_index)
+                    refreshed = self.store.get_task(task.task_id)
+                    if refreshed is None or refreshed.state != RUNNING:
+                        return
+                    task = refreshed
+
+                log_info("Executing background tool", task_id=task.task_id, call_id=call_id, name=name)
+                result = self._execute_tool(task, name, args)
+                tool_calls += 1
+                output = (result.output or result.error or "")[:12000]
+                self.store.complete_tool_call(call_id, status="completed" if result.ok else "failed", result=output)
+                history.append({"role": "tool", "tool_call_id": call_id, "name": name, "content": output})
+                call_index += 1
+                save("tool_completed" if result.ok else "tool_failed")
+
+                if result.should_stop:
+                    self.store.update_state(task.task_id, PAUSED, current_step=f"tool requested stop: {name}", event_type="tool_requested_stop")
+                    return
+
+            pending_calls = []
+            call_index = 0
+            save("all_tools_completed")
+
+            # Request the next model turn. The worker, not the browser tab,
+            # owns this request and the continuation of the task.
+            message = None
+            last_error = None
+            for attempt in range(3):
+                if self.stop_event.is_set():
+                    break
+                try:
+                    message = provider.chat(model=task.model, messages=history, tools=tools or None)
+                    break
+                except ProviderRequestError as exc:
+                    last_error = exc
+                    if not exc.retryable or attempt == 2:
+                        break
+                    time.sleep(min(2 ** attempt, 4))
+            if message is None:
+                error = str(last_error or "Provider request was interrupted.")
+                save("provider_error")
                 self.store.update_state(
-                    task.task_id, PAUSED,
-                    current_step=task.current_step,
-                    event_type="tool_requested_stop",
-                    event_payload={"tool": name},
+                    task.task_id, FAILED,
+                    current_step="provider request failed",
+                    last_error=error,
+                    event_type="provider_request_failed",
+                    event_payload={"error": error},
                 )
                 return
 
-            call_index += 1
+            history.append(message)
             turns += 1
+            message_calls = message.get("tool_calls") if isinstance(message, dict) else None
+            if isinstance(message_calls, list) and message_calls:
+                pending_calls = message_calls
+                call_index = 0
+                save("model_requested_tools")
+                continue
 
-            # Periodic checkpoint every 500 turns / 2000 tool calls (mirrors app.js).
-            if turns % 500 == 0 or tool_calls % 2000 == 0:
-                self._save_checkpoint(
-                    task, history, pending_calls, call_index, tool_calls, turns,
-                    "automatic"
+            content = message.get("content") if isinstance(message, dict) else ""
+            if isinstance(content, list):
+                content = "\\n".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+            final_text = str(content or "").strip()
+            if final_text:
+                checkpoint["final_response"] = final_text[:50000]
+                save("completed")
+                self.store.update_state(
+                    task.task_id, COMPLETED,
+                    current_step="completed",
+                    event_type="task_completed",
+                    event_payload={"turns": turns, "tool_calls": tool_calls, "response_preview": final_text[:500]},
                 )
-                log_info("Automatic checkpoint saved",
-                         task_id=task.task_id, turns=turns, tool_calls=tool_calls)
+                log_info("Autonomous task completed", task_id=task.task_id, turns=turns, tool_calls=tool_calls)
+                return
 
-            if result.ok:
-                self.store.update_fields(
-                    task.task_id,
-                    current_step=f"completed {name}",
-                    event_type="tool_completed",
-                    event_payload={"tool": name, "call_id": call_id},
-                )
-            else:
-                self.store.update_fields(
-                    task.task_id,
-                    current_step=f"failed {name}",
-                    last_error=result.error,
-                    event_type="tool_failed",
-                    event_payload={"tool": name, "call_id": call_id, "error": result.error},
-                )
-
-        # All pending calls done.
-        self._save_checkpoint(
-            task, history, pending_calls, call_index, tool_calls, turns, "completed"
-        )
-        self.store.update_state(
-            task.task_id, COMPLETED,
-            current_step="all tool calls completed",
-            event_type="task_completed",
-            event_payload={"turns": turns, "tool_calls": tool_calls},
-        )
-        log_info("Task completed",
-                 task_id=task.task_id, turns=turns, tool_calls=tool_calls)
+            empty_responses += 1
+            checkpoint["empty_responses"] = empty_responses
+            if empty_responses >= 2:
+                save("empty_model_response")
+                self.store.update_state(task.task_id, FAILED, current_step="provider returned empty responses", last_error="Provider returned two empty assistant responses.", event_type="empty_model_response")
+                return
+            history.append({"role": "user", "content": "Continue the original task. Your previous response was empty and contained no tool calls. Use the available tools or explain what is blocking completion."})
+            save("recover_empty_response")
 
     def _wait_for_approval(
         self, task: TaskRecord, call_id: str, call_index: int
@@ -578,6 +636,7 @@ class Worker:
             "turns": turns,
             "turn_budget": task.checkpoint.get("turn_budget", 500) if task.checkpoint else 500,
             "tool_budget": task.checkpoint.get("tool_budget", 2000) if task.checkpoint else 2000,
+            "tools": task.checkpoint.get("tools", []) if task.checkpoint else [],
             "last_checkpoint_reason": reason,
             "last_checkpoint_at": time.time(),
         }
@@ -623,6 +682,23 @@ class Worker:
         # Browser tools
         if name.startswith("browser_"):
             return self._run_adapter("browser", task, name, args)
+        if name.startswith("workspace_"):
+            return self._run_adapter("workspace", task, name, args)
+        if name == "skill_list":
+            try:
+                from server import list_available_skills
+                return AdapterResult(ok=True, output=json.dumps(list_available_skills(), ensure_ascii=False))
+            except Exception as exc:
+                return AdapterResult(ok=False, error="Could not load local skills: " + str(exc))
+        if name == "skill_read":
+            try:
+                from server import read_available_skill
+                return AdapterResult(ok=True, output=read_available_skill(str(args.get("id", ""))))
+            except Exception as exc:
+                return AdapterResult(ok=False, error="Could not read requested skill: " + str(exc))
+        if name == "get_current_datetime":
+            from datetime import datetime
+            return AdapterResult(ok=True, output=datetime.now().astimezone().isoformat())
         # Computer tools
         if name.startswith("computer_"):
             return self._run_adapter("computer", task, name, args)
