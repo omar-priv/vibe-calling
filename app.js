@@ -247,8 +247,8 @@ async function testProvider(){
   const p=providerFromForm(),fb=$("#providerFeedback"),button=$("#testProvider");
   fb.className="feedback";fb.textContent="";
   if(!p.baseUrl||(!p.apiKey&&!editingId)){fb.className="feedback error";fb.textContent="Enter a Base URL and API Key, or edit a provider already saved in the encrypted vault.";return;}
-  try{if(new URL(p.baseUrl).protocol!=="https:")throw new Error("Base URL must start with https://");}
-  catch(e){fb.className="feedback error";fb.textContent=e.message==="Base URL must start with https://" ? e.message : "Enter a valid HTTPS Base URL.";return;}
+  try{const u=new URL(p.baseUrl),local=u.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(u.hostname);if(u.protocol!=="https:"&&!local)throw new Error("Use HTTPS except for localhost model servers.");}
+  catch(e){fb.className="feedback error";fb.textContent=e.message||"Enter a valid provider Base URL.";return;}
   const label=button.textContent;button.disabled=true;button.textContent="Testing…";button.classList.add("is-loading");
   fb.textContent="Contacting provider through your local proxy…";
   try{
@@ -1467,8 +1467,8 @@ $("#providerForm").addEventListener("submit",async e=>{
   const p=providerFromForm(),fb=$("#providerFeedback"),save=$("#saveProvider");
   fb.className="feedback";fb.textContent="";
   if(!p.baseUrl||(!p.apiKey&&!editingId)){fb.className="feedback error";fb.textContent="Base URL and API Key are required for a new provider. Existing encrypted keys can be reused when editing.";return;}
-  try{if(new URL(p.baseUrl).protocol!=="https:")throw new Error("Use an HTTPS URL.");}
-  catch(error){fb.className="feedback error";fb.textContent=error.message||"Enter a valid HTTPS Base URL.";return;}
+  try{const u=new URL(p.baseUrl),local=u.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(u.hostname);if(u.protocol!=="https:"&&!local)throw new Error("Use HTTPS except for localhost model servers.");}
+  catch(error){fb.className="feedback error";fb.textContent=error.message||"Enter a valid provider Base URL.";return;}
   const previousProviders=providers.slice();
   const previous=providers.findIndex(x=>x.id===p.id);
   if(previous>=0)providers[previous]=p;else providers.unshift(p);
