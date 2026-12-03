@@ -8,7 +8,7 @@ A lightweight, local-first AI chat and coding-agent workspace for OpenAI-compati
 2. Download this branch as a ZIP and extract it, or clone the repository.
 3. Run `install\\install.bat` once to install the Windows worker dependencies, Playwright Chromium, DPAPI support, and the per-user logon worker task. (The basic chat UI can run without the optional browser/computer dependencies.)
 4. Double-click `start.bat` and keep the server window open. Vibe Calling opens at `http://127.0.0.1:8765`.
-5. Add a provider, enter its HTTPS Base URL and API key, test the connection, and save it. On Windows, the key is encrypted in the local DPAPI vault.
+5. Add a provider, enter its HTTPS Base URL (or HTTP localhost URL for a local model server) and API key, test the connection, and save it. On Windows, the key is encrypted in the local DPAPI vault.
 6. Choose a model and enable Agent mode. To continue after closing the UI tab/window, allow the agent to hand the task to the background worker.
 7. For a native Windows desktop window, run `python -m pip install -r install/requirements-desktop.txt` once, then double-click `start-desktop.bat`. It uses the same local UI, server, provider vault, and worker as the browser edition.
 
