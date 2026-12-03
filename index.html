@@ -265,7 +265,7 @@ const cleanUrl=s=>String(s||"").trim().replace(/\/+$/,"").replace(/\/chat\/compl
 const byId=id=>providers.find(p=>p.id===id),current=()=>chats.find(c=>c.id===chatId);
 function setView(name){$$(".view").forEach(x=>x.classList.remove("active"));$("#"+name+"View")?.classList.add("active");$$(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.view===name));$("#crumb").textContent=({chat:"Chat",providers:"Providers",tools:"Agent tools",settings:"Settings"})[name]||name;$("#sidebar").classList.remove("open")}
 function saveChats(){write(KEYS.chats,chats);renderHistory()}
-function saveProviders(){write(KEYS.providers,providers);renderProviders();renderModels()}
+function saveProviders(secure=false){if(secure)providers=providers.map(p=>({...p,apiKey:"",customHeaderValue:""}));write(KEYS.providers,providers);renderProviders();renderModels()}
 async function providerVaultRequest(payload){
  const response=await fetch("/api/providers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
@@ -345,7 +345,7 @@ function providerFromForm(){
  const models=isNvidia?NVIDIA_FREE_CHAT_MODELS.map(model=>model.id):(pendingModels.length?pendingModels:(editingId?(byId(editingId)?.models||[]):[]));
  return{id:editingId||uid(),name:$("#providerName").value.trim()||"My provider",baseUrl,apiKey:$("#providerKey").value.trim(),defaultModel:$("#providerModel").value.trim(),models,freeModelSource:isNvidia?host:pendingFreeSource,customHeader:$("#providerHeader").value.trim(),customHeaderValue:$("#providerHeaderValue").value};
 }
-function requestBody(p,path,method,body){return{baseUrl:cleanUrl(p.baseUrl),path,method,apiKey:p.apiKey,customHeader:p.customHeader||"",customHeaderValue:p.customHeaderValue||"",body:body??null}}
+function requestBody(p,path,method,body){return{providerId:p.id,baseUrl:cleanUrl(p.baseUrl),path,method,apiKey:p.apiKey||"",customHeader:p.customHeader||"",customHeaderValue:p.customHeaderValue||"",body:body??null}}
 async function api(p,path,method="GET",body=null,signal){
  let response;
  try{
@@ -466,7 +466,7 @@ async function refresh(id){const p=byId(id);if(!p)return;toast("Checking free mo
 async function testProvider(){
   const p=providerFromForm(),fb=$("#providerFeedback"),button=$("#testProvider");
   fb.className="feedback";fb.textContent="";
-  if(!p.baseUrl||!p.apiKey){fb.className="feedback error";fb.textContent="Enter both Base URL and API Key before testing.";return;}
+  if(!p.baseUrl||(!p.apiKey&&!editingId)){fb.className="feedback error";fb.textContent="Enter a Base URL and API Key, or edit a provider already saved in the encrypted vault.";return;}
   try{if(new URL(p.baseUrl).protocol!=="https:")throw new Error("Base URL must start with https://");}
   catch(e){fb.className="feedback error";fb.textContent=e.message==="Base URL must start with https://" ? e.message : "Enter a valid HTTPS Base URL.";return;}
   const label=button.textContent;button.disabled=true;button.textContent="Testing…";button.classList.add("is-loading");
@@ -1662,7 +1662,7 @@ $("#providerForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const p=providerFromForm(),fb=$("#providerFeedback"),save=$("#saveProvider");
   fb.className="feedback";fb.textContent="";
-  if(!p.baseUrl||!p.apiKey){fb.className="feedback error";fb.textContent="Base URL and API Key are both required.";return;}
+  if(!p.baseUrl||(!p.apiKey&&!editingId)){fb.className="feedback error";fb.textContent="Base URL and API Key are required for a new provider. Existing encrypted keys can be reused when editing.";return;}
   try{if(new URL(p.baseUrl).protocol!=="https:")throw new Error("Use an HTTPS URL.");}
   catch(error){fb.className="feedback error";fb.textContent=error.message||"Enter a valid HTTPS Base URL.";return;}
   const previousProviders=providers.slice();
@@ -1672,8 +1672,9 @@ $("#providerForm").addEventListener("submit",async e=>{
   let vaultSaved=false,vaultWarning="";
   try{await providerVaultRequest({action:"save",provider:{id:p.id,name:p.name,base_url:p.baseUrl,model:p.defaultModel,api_key:p.apiKey,custom_header:p.customHeader||"",custom_header_value:p.customHeaderValue||""}});vaultSaved=true}
   catch(vaultError){vaultWarning=vaultError.message||"Encrypted local provider storage is unavailable."}
+  if(!vaultSaved&&!p.apiKey){providers=previousProviders;fb.className="feedback error";fb.textContent="Could not update the encrypted provider vault. Re-enter the API key and save again. "+vaultWarning;return;}
   try{
-    saveProviders();
+    saveProviders(vaultSaved);
     renderModels(p.defaultModel?p.id+"::"+p.defaultModel:undefined);
     $("#providerDialog").close();
     toast(vaultSaved?"Provider saved in browser and encrypted Windows vault":"Provider saved in browser only; background execution needs the encrypted Windows vault");
