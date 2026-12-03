@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 
 # Windows Agent Runtime v2 — worker management API integration.
 from api import worker_api  # noqa: E402
+from providers import api as providers_api  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 WORKSPACE_ROOT = ROOT / "projects"
@@ -1365,7 +1366,7 @@ class Handler(SimpleHTTPRequestHandler):
                          "/api/worker/start", "/api/worker/stop", "/api/worker/status",
                          "/api/worker/execute",
                          "/api/tasks/create", "/api/tasks/list", "/api/tasks/get",
-                         "/api/tasks/transition", "/api/tasks/approve", "/api/capabilities"}:
+                         "/api/tasks/transition", "/api/tasks/approve", "/api/capabilities", "/api/providers"}:
             self.send_json(404, {"error": "Unknown local API route."})
             return
         host_header = (self.headers.get("Host") or "").lower()
@@ -1418,6 +1419,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, worker_api.approve_tool(payload))
             elif route == "/api/capabilities":
                 self.send_json(200, worker_api.capabilities(payload))
+            elif route == "/api/providers":
+                self.send_json(200, providers_api.handle(payload))
             elif route == "/api/worker/execute":
                 self.send_json(200, worker_api.execute_adapter(payload))
             else:
