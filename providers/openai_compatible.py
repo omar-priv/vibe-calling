@@ -5,6 +5,7 @@ import json
 import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 
 class ProviderRequestError(RuntimeError):
@@ -23,10 +24,20 @@ class OpenAICompatibleProvider:
              tools: Optional[list[Dict[str, Any]]] = None,
              temperature: float = 0.2) -> Dict[str, Any]:
         base = str(self.config["base_url"]).rstrip("/")
-        if base.endswith("/chat/completions"):
-            url = base
+        parsed = urlsplit(base)
+        if parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}:
+            # Explicitly local model servers are allowed over loopback only.
+            url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+            from server import NoRedirect
+            opener = urllib.request.build_opener(NoRedirect)
         else:
-            url = base + "/chat/completions"
+            # Reuse the local proxy's DNS/IP validation and pinned HTTPS
+            # transport so provider hostnames cannot redirect into private networks.
+            from server import OPENER, validate_target
+            parts, host, port, prefix = validate_target(base)
+            target_path = (prefix + "/chat/completions") or "/chat/completions"
+            url = f"https://{host}" + (f":{port}" if port != 443 else "") + target_path
+            opener = OPENER
         body: Dict[str, Any] = {
             "model": model or self.config.get("model"),
             "messages": messages,
@@ -50,7 +61,7 @@ class OpenAICompatibleProvider:
             headers=headers, method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(16 * 1024 * 1024 + 1)
                 if len(raw) > 16 * 1024 * 1024:
                     raise ProviderRequestError("Provider response exceeded the 16 MB limit.")
