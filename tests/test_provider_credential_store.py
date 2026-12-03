@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,6 +77,17 @@ class ProviderCredentialStoreTests(unittest.TestCase):
         data["apiKey"] = ""
         with self.assertRaises(ValueError):
             self.store.save(data)
+
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI integration test")
+    def test_real_windows_dpapi_round_trip(self):
+        store = ProviderCredentialStore(self.path)
+        public = store.save(self.provider())
+        self.assertEqual(public["storage"], "windows-dpapi")
+        raw = self.path.read_text(encoding="utf-8")
+        self.assertNotIn("super-secret-provider-key", raw)
+        loaded = store.get("custom-openai")
+        self.assertEqual(loaded["api_key"], "super-secret-provider-key")
 
     def test_missing_provider_fails_closed(self):
         with self.assertRaises(CredentialStoreError):
