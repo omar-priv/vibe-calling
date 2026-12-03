@@ -140,6 +140,12 @@ def create_task(args: Dict[str, Any]) -> Dict[str, Any]:
     title = args.get("title") or "Agent task"
     provider_id = args.get("provider_id")
     model = args.get("model")
+    if provider_id:
+        try:
+            from providers.api import get_provider
+            get_provider(str(provider_id))
+        except Exception:
+            return {"ok": False, "error": "Save this provider in the encrypted Windows provider vault before creating a background task."}
     deadline = args.get("deadline")
     permission_mode = args.get("permission_mode", "confirm")
     permission_workspace_id = args.get("permission_workspace_id")
