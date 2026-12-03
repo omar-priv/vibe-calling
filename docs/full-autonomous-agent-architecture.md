@@ -230,7 +230,7 @@ Implemented in this branch:
 Not yet complete or release-verified:
 - CI on the latest branch head must pass; earlier runs exposed and led to fixes for adapter lifecycle and legacy task API test compatibility.
 - Real Windows 10 smoke testing is still required for DPAPI, Playwright, pywinauto, worker startup, and closing/reopening the UI during a running task.
-- The desktop WebView2 shell is not implemented.
+- A thin optional pywebview/WebView2 desktop shell now reuses the same local server and worker; packaging and real Windows UI validation remain.
 - Research and remote MCP tools are not yet registered in the background worker.
 - A real Windows OS-enforced sandbox is still unavailable; arbitrary background command execution and project process startup remain disabled.
 - Background task activity/status UI is still limited; task APIs and model-callable task listing exist, but a complete task dashboard and reconnectable SSE stream remain future work.
