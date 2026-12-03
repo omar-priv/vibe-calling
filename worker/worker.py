@@ -584,7 +584,8 @@ class Worker:
             checkpoint["empty_responses"] = empty_responses
             if empty_responses >= 2:
                 save("empty_model_response")
-                self.store.update_state(task.task_id, FAILED, current_step="provider returned empty responses", last_error="Provider returned two empty assistant responses.", event_type="empty_model_response")
+                self.store.update_fields(task.task_id, last_error="Provider returned two empty assistant responses.")
+                self.store.update_state(task.task_id, FAILED, current_step="provider returned empty responses", event_type="empty_model_response")
                 return
             history.append({"role": "user", "content": "Continue the original task. Your previous response was empty and contained no tool calls. Use the available tools or explain what is blocking completion."})
             save("recover_empty_response")
