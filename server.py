@@ -1915,9 +1915,18 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("Invalid method for provider endpoint.")
         if not isinstance(api_key, str) or not api_key.strip() or len(api_key) > 8192:
             raise ValueError("API key is missing or invalid.")
-        parts, host, port, prefix = validate_target(base_url)
-        target_path = (prefix + path) or path
-        target_url = f"https://{host}" + (f":{port}" if port != 443 else "") + target_path
+        parsed_base = urlsplit(str(base_url))
+        if parsed_base.scheme == "http" and parsed_base.hostname in {"127.0.0.1", "localhost", "::1"}:
+            # Plain HTTP is allowed only for an explicitly loopback model server.
+            prefix = parsed_base.path.rstrip("/")
+            target_path = (prefix + path) or path
+            target_url = f"http://{parsed_base.netloc}" + target_path
+            provider_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+        else:
+            parts, host, port, prefix = validate_target(base_url)
+            target_path = (prefix + path) or path
+            target_url = f"https://{host}" + (f":{port}" if port != 443 else "") + target_path
+            provider_opener = OPENER
 
         headers = {"Authorization": "Bearer " + api_key.strip(), "Accept": "application/json"}
         body = None
@@ -1936,11 +1945,11 @@ class Handler(SimpleHTTPRequestHandler):
 
         request = urllib.request.Request(target_url, data=body, headers=headers, method=method)
         if method == "POST" and isinstance(payload.get("body"), dict) and payload["body"].get("stream") is True:
-            self.handle_streaming_proxy(request)
+            self.handle_streaming_proxy(request, opener=provider_opener)
             return
 
         try:
-            with OPENER.open(request, timeout=90) as response:
+            with provider_opener.open(request, timeout=90) as response:
                 response_body = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(response_body) > MAX_RESPONSE_BYTES:
                     self.send_json(502, {"error": "Provider response exceeded the 32 MB local limit."})
@@ -1964,10 +1973,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(response_body)
 
-    def handle_streaming_proxy(self, request):
+    def handle_streaming_proxy(self, request, opener=None):
         """Relay an OpenAI-compatible SSE response without buffering the full model turn."""
         try:
-            response = OPENER.open(request, timeout=90)
+            response = (opener or OPENER).open(request, timeout=90)
         except urllib.error.HTTPError as exc:
             raw = exc.read(512 * 1024)
             self.send_response(exc.code)
