@@ -148,6 +148,8 @@ def create_task(args: Dict[str, Any]) -> Dict[str, Any]:
     title = args.get("title") or "Agent task"
     provider_id = args.get("provider_id")
     model = args.get("model")
+    if args.get("require_provider_vault") and (not provider_id or not model):
+        return {"ok": False, "error": "A saved provider and selected model are required for background execution."}
     if provider_id and args.get("require_provider_vault"):
         try:
             from providers.api import get_provider
