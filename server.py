@@ -45,7 +45,7 @@ if WORKSPACE_ROOT.is_symlink():
 WORKSPACE_ROOT.mkdir(exist_ok=True)
 WORKSPACE_REGISTRY_FILE = ROOT / ".workspace-roots.json"
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = int(os.environ.get("VIBE_CALLING_PORT", "8765"))
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 ALLOWED_PATHS = {"/models", "/chat/completions"}
@@ -2053,7 +2053,8 @@ def main():
     last_error = None
     # If an older Vibe Calling window is still running on 8765, launch this
     # copy on the next free localhost port instead of silently reusing the old UI.
-    for candidate in range(PORT, PORT + 25):
+    preferred_port = PORT
+    for candidate in range(preferred_port, preferred_port + 25):
         try:
             PORT = candidate
             server = ThreadingHTTPServer((HOST, PORT), Handler)
@@ -2069,7 +2070,8 @@ def main():
     print("Keep this window open while using the app. Press Ctrl+C to stop.")
     try:
         import webbrowser
-        webbrowser.open(f"http://{HOST}:{PORT}")
+        if os.environ.get("VIBE_CALLING_NO_BROWSER") != "1":
+            webbrowser.open(f"http://{HOST}:{PORT}")
     except Exception:
         pass
     try:
