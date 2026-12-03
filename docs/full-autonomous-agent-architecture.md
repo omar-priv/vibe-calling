@@ -228,8 +228,8 @@ Implemented in this branch:
 - Tests added for encrypted provider storage and a multi-turn fake-provider worker loop.
 
 Not yet complete or release-verified:
-- CI on the latest branch head must pass; earlier runs exposed and led to fixes for adapter lifecycle and legacy task API test compatibility.
-- Real Windows 10 smoke testing is still required for DPAPI, Playwright, pywinauto, worker startup, and closing/reopening the UI during a running task.
+- GitHub Actions passed on branch commit `af29b8c`: Linux workspace tests and Windows tests (including DPAPI round-trip, launcher smoke test, and Python compilation).
+- Manual testing on the user’s Windows 10 machine is still required for Playwright, pywinauto, WebView2 rendering, worker startup/recovery, and closing/reopening the UI during a running task. CI validates DPAPI and the server launcher but does not exercise the user’s installed desktop automation environment.
 - A thin optional pywebview/WebView2 desktop shell now reuses the same local server and worker; packaging and real Windows UI validation remain.
 - Research and remote MCP tools are not yet registered in the background worker.
 - A real Windows OS-enforced sandbox is still unavailable; arbitrary commands remain disabled. The limited workspace command allowlist and registered project start actions require approval and execute under the normal user account.
