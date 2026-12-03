@@ -29,7 +29,7 @@ class OpenAICompatibleProvider:
             # Explicitly local model servers are allowed over loopback only.
             url = base if base.endswith("/chat/completions") else base + "/chat/completions"
             from server import NoRedirect
-            opener = urllib.request.build_opener(NoRedirect)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
         else:
             # Reuse the local proxy's DNS/IP validation and pinned HTTPS
             # transport so provider hostnames cannot redirect into private networks.
